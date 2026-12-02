@@ -1,0 +1,7 @@
+{
+  "_note": "Expected columns of the statistical output tables (SCRUM3-14, SCRUM3-17). Update this file if the team's agreed schema changes.",
+  "de_results.tsv": ["peak_id", "chrom", "start", "end", "baseMean", "log2FoldChange", "pvalue", "padj", "status"],
+  "size_factors.tsv": ["sample_id", "condition", "library_size", "size_factor"],
+  "ip_scaling_pca.tsv": ["sample_id", "condition", "library_size", "size_factor", "PC1", "PC2"],
+  "pca_variance.tsv": ["component", "percent_variance"]
+}
