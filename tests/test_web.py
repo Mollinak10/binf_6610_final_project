@@ -1,0 +1,95 @@
+"""Tests for the web platform's non-UI parts (SCRUM3-35 to 38)."""
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from web import db, results_data as rd  # noqa: E402
+from web.make_demo_results import main as make_demo  # noqa: E402
+from web.pipelines import PIPELINES, check_samplesheet  # noqa: E402
+from web.storage import LocalStorage  # noqa: E402
+
+GOOD_SHEET = b"""sample_id,run,fastq_1,condition,replicate,assay,control_id
+ip0,R1,a.fq.gz,dex_0min,1,ip,in0
+in0,R2,b.fq.gz,dex_0min,1,input,
+ip15,R3,c.fq.gz,dex_15min,1,ip,in15
+in15,R4,d.fq.gz,dex_15min,1,input,
+"""
+
+
+class TestRegistry(unittest.TestCase):
+    def test_every_pipeline_has_form_and_results(self):
+        for key, p in PIPELINES.items():
+            self.assertTrue(p["fields"], key)
+            self.assertTrue(p["results"], key)
+            for f in p["fields"]:
+                self.assertIn(f["type"], {"text", "number", "dropdown", "upload"})
+
+    def test_good_samplesheet_passes(self):
+        self.assertEqual(check_samplesheet("chip-gr", GOOD_SHEET), [])
+
+    def test_bad_control_is_caught(self):
+        bad = GOOD_SHEET.replace(b"ip,in15", b"ip,in0")
+        self.assertTrue(any("different condition" in p for p in check_samplesheet("chip-gr", bad)))
+
+    def test_missing_column_is_caught(self):
+        self.assertTrue(check_samplesheet("chip-gr", b"sample_id,run\nx,y\n")[0].startswith("Missing columns"))
+
+
+class TestResultsData(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        sys.argv = ["x", "--outdir", self.tmp.name]
+        make_demo()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_every_chip_section_finds_its_files(self):
+        for s in PIPELINES["chip-gr"]["results"]:
+            if s["kind"] in ("image", "files"):
+                continue
+            for pat in s["files"]:
+                self.assertIsNotNone(rd.find_file(self.tmp.name, pat), pat)
+
+    def test_empty_padj_never_counts(self):
+        de = rd.read_table(rd.find_file(self.tmp.name, "de_results_annotated.tsv"))
+        self.assertFalse(((de["padj"].isna()) & de["status"].isin(["gained", "lost"])).any())
+        self.assertEqual(rd.status_counts(de)["peaks"].sum(), len(de))
+
+    def test_gene_table_has_every_gene(self):
+        de = rd.read_table(rd.find_file(self.tmp.name, "de_results_annotated.tsv"))
+        table = rd.genes_near_gained(de, ["FKBP5", "GAPDH"])
+        self.assertEqual(list(table["gene"]), ["FKBP5", "GAPDH"])
+        self.assertTrue((table["distance_to_tss"].dropna().abs() <= 50_000).all())
+
+    def test_motifs_sorted_by_log_evalue(self):
+        top = rd.top_motifs(rd.read_table(rd.find_file(self.tmp.name, "sea.tsv")))
+        self.assertEqual(top.loc[0, "ALT_ID"], "NR3C1")
+
+
+class TestStorageAndDb(unittest.TestCase):
+    def test_local_storage_round_trip_and_no_escape(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = LocalStorage(d)
+            s.upload("runs/1/x.txt", b"hi")
+            self.assertEqual(s.download("runs/1/x.txt"), b"hi")
+            self.assertEqual([f["key"] for f in s.list("runs/")], ["runs/1/x.txt"])
+            s.upload("../../evil.txt", b"no")  # cleaned to evil.txt inside the folder
+            self.assertTrue((Path(d) / "evil.txt").exists())
+            s.delete("runs/1/x.txt")
+            self.assertEqual(len(s.list("runs/")), 0)
+
+    def test_runs_table(self):
+        with tempfile.TemporaryDirectory() as d:
+            con = db.connect(Path(d) / "t.sqlite")
+            rid = db.create_run(con, "chip-gr", "smoke test", {"dataset": "smoke"})
+            db.set_outdir(con, rid, "/tmp/out")
+            self.assertEqual(db.get_run(con, rid)["outdir"], "/tmp/out")
+            self.assertEqual(len(db.list_runs(con, "chip-gr")), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
