@@ -91,6 +91,37 @@ using the course-provided ChIP-seq smoke dataset.
 - BAM integrity check: PASS
 - Alignment and filtering exit codes: 0
 
+## Revalidation following SCRUM3-8 peer review
+
+Following the addition of low-quality 3' read-end
+trimming in SCRUM3-8 (commit 5397676), alignment and
+filtering were repeated using the updated trimmed reads.
+
+Results:
+- Alignment and filtering: 12/12 samples passed
+- Alignment rates: 99.86% to 99.98% (unchanged)
+- Aligned read counts: unchanged
+- Duplicate read counts: unchanged
+- Filtered BAM files: 12
+- BAM index files: 12
+- Invalid reads retained: 0 across all samples
+- BAM integrity check: PASS
+
+Changes in retained read counts:
+
+| Sample | Original | Updated |
+|                             |
+| dex15_ip_r2 | 17058 | 17057 |
+| dex15_ip_r3 | 12951 | 12950 |
+
+Retained read counts for the remaining 10 samples
+were unchanged.
+
+The updated preprocessing resulted in two fewer
+retained alignments. All smoke-test acceptance
+criteria remain satisfied. No changes to the
+alignment or filtering implementation were required.
+
 ## Notes and limitations
 
 SAMtools markdup reported a library size estimation
