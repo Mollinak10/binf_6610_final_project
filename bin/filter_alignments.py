@@ -27,6 +27,11 @@ def main():
     parser.add_argument("sam_dir", type=Path)
     parser.add_argument("outdir", type=Path)
     parser.add_argument("--threads", type=int, default=2)
+    parser.add_argument(
+        "--cleanup-sam",
+        action="store_true",
+        help="Remove intermediate SAM files after successful filtering"
+    )
     args = parser.parse_args()
 
     if args.threads < 1:
