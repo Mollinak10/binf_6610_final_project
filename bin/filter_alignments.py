@@ -151,6 +151,10 @@ def main():
         marked_bam.unlink()
         Path(str(marked_bam) + ".bai").unlink()
 
+        # Optionally remove the input SAM to reduce storage usage.
+        if args.cleanup_sam:
+            sam.unlink()
+
     fields = [
         "sample_id", "condition", "assay",
         "input_reads", "aligned_reads",
