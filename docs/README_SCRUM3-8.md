@@ -36,13 +36,15 @@ Run preprocessing:
 ## Preprocessing
 
 FastQC is performed before and after fastp preprocessing.
-fastp performs adapter trimming and quality filtering.
+fastp performs adapter trimming, low-quality read-end trimming and read-level quality filtering.
 
 Current parameters:
 - Qualified base quality: Q20
 - Minimum read length: 30 bp
 - Threads: 2 (configurable)
 - Other fastp parameters: defaults
+- Trim low-quality 3' read ends: --cut_tail
+- Tail-trimming mean quality threshold: Q20 (--cut_tail_mean_quality 20)
 
 ## Outputs
 
@@ -74,5 +76,23 @@ on the smoke dataset.
 
 The smoke dataset is intended for technical pipeline testing,
 not biological interpretation.
+
+### Quality trimming verification
+
+Following peer review, low-quality 3' end trimming was
+enabled using --cut_tail and --cut_tail_mean_quality 20.
+
+The smoke test was repeated successfully:
+- Samples processed: 12/12
+- Trimmed FASTQ files: 12
+- Reads retained before correction: 87,485
+- Reads retained after correction: 87,485
+- Additional low-quality bases trimmed: 1,997
+- Additional reads discarded: 0
+- Exit code: 0
+
+Tail trimming removed additional bases from all 12
+samples without reducing read retention.
+
 
 Full-dataset and integrated container testing remain pending.

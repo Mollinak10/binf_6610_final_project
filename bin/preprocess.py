@@ -65,7 +65,10 @@ def main():
             "--out1", str(trimmed_fastq),
             "--thread", str(args.threads),
             "--qualified_quality_phred", "20",
-            "--length_required", "30",
+            "--cut_tail",
+	    "--cut_tail_mean_quality", "20",
+
+	    "--length_required", "30",
             "--json", str(fastp_qc / f"{sample}.json"),
             "--html", str(fastp_qc / f"{sample}.html")
         ], check=True)
