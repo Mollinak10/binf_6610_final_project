@@ -8,7 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from web import db, results_data as rd  # noqa: E402
 from web.make_demo_results import main as make_demo  # noqa: E402
-from web.pipelines import PIPELINES, check_samplesheet  # noqa: E402
+from web import variant_call as vc  # noqa: E402
+from web.make_demo_variant_db import main as make_variant_db  # noqa: E402
+from web.pipelines import PIPELINES, build_run_config, check_samplesheet, released_versions  # noqa: E402
 from web.storage import LocalStorage  # noqa: E402
 
 GOOD_SHEET = b"""sample_id,run,fastq_1,condition,replicate,assay,control_id
@@ -25,7 +27,7 @@ class TestRegistry(unittest.TestCase):
             self.assertTrue(p["fields"], key)
             self.assertTrue(p["results"], key)
             for f in p["fields"]:
-                self.assertIn(f["type"], {"text", "number", "dropdown", "upload"})
+                self.assertIn(f["type"], {"text", "number", "dropdown", "dataset"})
 
     def test_good_samplesheet_passes(self):
         self.assertEqual(check_samplesheet("chip-gr", GOOD_SHEET), [])
@@ -81,6 +83,57 @@ class TestResultsData(unittest.TestCase):
         self.assertEqual(top.loc[0, "ALT_ID"], "NR3C1")
 
 
+class TestRunConfig(unittest.TestCase):
+    def test_chip_config_is_batch_ready(self):
+        uri = lambda k: "s3://bucket/" + k  # noqa: E731
+        cfg = build_run_config("chip-gr", "1.0.0", {"run_name": "t", "samplesheet": "data/s.csv",
+                                                    "genome_size": "hs", "threads": 4}, 7, uri)
+        self.assertEqual(cfg["jobDefinition"], "chip-gr-1-0-0")
+        self.assertEqual(cfg["containerOverrides"]["command"][:4],
+                         ["bash", "bin/run_pipeline.sh", "s3://bucket/data/s.csv", "s3://bucket/runs/7/outputs/"])
+        self.assertIn("hs", cfg["containerOverrides"]["command"])
+
+    def test_variant_config_follows_engine(self):
+        uri = lambda k: "s3://b/" + k  # noqa: E731
+        cfg = build_run_config("variant-call", "1.0.0", {"samplesheet": "s.csv", "implementation": "snakemake",
+                                                         "threads": 2}, 1, uri)
+        self.assertEqual(cfg["containerOverrides"]["command"][0], "snakemake")
+
+    def test_unreleased_version_is_refused(self):
+        self.assertEqual(released_versions("chip-gr"), ["1.0.0"])
+        with self.assertRaises(ValueError):
+            build_run_config("chip-gr", "1.1.0", {"samplesheet": "s.csv"}, 1, str)
+
+
+class TestVariantCall(unittest.TestCase):
+    def test_assignment10_logic_on_mock_records(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "v.sqlite")
+            sys.argv = ["x", "--out", path]
+            make_variant_db()
+            old = vc.os.environ.get("VARIANT_DB")
+            vc.os.environ["VARIANT_DB"] = path
+            try:
+                self.assertEqual(list(vc.runs()["run_id"]), ["vc-smoke-nf", "vc-smoke-smk"])
+                sites = vc.run_sites("vc-smoke-nf")
+                self.assertEqual(len(sites), 400)
+                self.assertEqual(set(sites["type"]), {"SNP", "indel", "multiallelic"})
+                self.assertTrue(set(vc.narrow(sites, "filter", "PASS")["filter"]) == {"PASS"})
+                self.assertEqual(len(vc.run_samples("vc-smoke-nf")), 8)
+            finally:
+                if old is None:
+                    vc.os.environ.pop("VARIANT_DB")
+                else:
+                    vc.os.environ["VARIANT_DB"] = old
+
+    def test_site_rules(self):
+        self.assertEqual(vc.site_type("A", "G"), "SNP")
+        self.assertEqual(vc.site_type("A", "AT"), "indel")
+        self.assertEqual(vc.site_type("A", "G,T"), "multiallelic")
+        self.assertEqual(vc.snp_class("a", "g"), "transition")
+        self.assertEqual(vc.snp_class("A", "C"), "transversion")
+
+
 class TestStorageAndDb(unittest.TestCase):
     def test_local_storage_round_trip_and_no_escape(self):
         with tempfile.TemporaryDirectory() as d:
@@ -90,6 +143,8 @@ class TestStorageAndDb(unittest.TestCase):
             self.assertEqual([f["key"] for f in s.list("runs/")], ["runs/1/x.txt"])
             s.upload("../../evil.txt", b"no")  # cleaned to evil.txt inside the folder
             self.assertTrue((Path(d) / "evil.txt").exists())
+            self.assertTrue(s.uri("runs/1/x.txt").startswith("file://"))
+            self.assertTrue(s.uri("").endswith("/"))
             s.delete("runs/1/x.txt")
             self.assertEqual(len(s.list("runs/")), 0)
 
@@ -100,6 +155,8 @@ class TestStorageAndDb(unittest.TestCase):
             db.set_outdir(con, rid, "/tmp/out")
             self.assertEqual(db.get_run(con, rid)["outdir"], "/tmp/out")
             self.assertEqual(len(db.list_runs(con, "chip-gr")), 1)
+            self.assertEqual(db.list_versions(con, "chip-gr"), ["1.0.0"])
+            self.assertEqual(db.list_versions(con, "chip-gr", released_only=False), ["1.0.0", "1.1.0"])
 
 
 if __name__ == "__main__":

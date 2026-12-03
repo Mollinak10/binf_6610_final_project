@@ -22,11 +22,21 @@ PIPELINES = {
     "chip-gr": {
         "label": "ChIP-seq: GR binding",
         "version": "1.0.0",
+        # Versions mirror db/seed.sql (SCRUM3-33). 1.1.0 is released after the 4 December change.
+        "versions": {
+            "1.0.0": {"released": True, "implementation": "bash", "job_definition": "chip-gr-1-0-0",
+                      "command": ["bash", "bin/run_pipeline.sh", "{samplesheet}", "{outdir}",
+                                  "--genome-size", "{genome_size}", "--threads", "{threads}"]},
+            "1.1.0": {"released": False, "implementation": "bash", "job_definition": "chip-gr-1-1-0",
+                      "command": ["bash", "bin/run_pipeline.sh", "{samplesheet}", "{outdir}",
+                                  "--genome-size", "{genome_size}", "--threads", "{threads}"]},
+        },
         "fields": [
             {"id": "run_name", "label": "Run name", "type": "text", "required": True},
+            {"id": "samplesheet", "label": "Input samplesheet", "type": "dataset", "required": True,
+             "help": "Samplesheets on S3. Upload a new one on the Files page."},
             {"id": "dataset", "label": "Dataset", "type": "dropdown",
              "options": ["smoke", "full"], "default": "smoke"},
-            {"id": "samplesheet", "label": "Samplesheet (CSV)", "type": "upload", "required": True},
             {"id": "genome_size", "label": "MACS3 genome size", "type": "text",
              "default": "1700000", "help": "Use hs for the full GRCh38 run, 1700000 for the smoke set."},
             {"id": "threads", "label": "Threads", "type": "number", "default": 2},
@@ -61,15 +71,28 @@ PIPELINES = {
                        "ip_scaling_pca.tsv", "sea.tsv", "multiqc_report.html"]},
         ],
     },
-    "variant-calling": {
+    "variant-call": {
         "label": "Variant calling",
         "version": "1.0.0",
+        "versions": {
+            "1.0.0": {"released": True, "implementation": ["nextflow", "snakemake"],
+                      "job_definition": "variant-call-1-0-0",
+                      "command": {
+                          "nextflow": ["nextflow", "run", "main.nf", "--samplesheet", "{samplesheet}",
+                                       "--outdir", "{outdir}", "-process.cpus", "{threads}"],
+                          "snakemake": ["snakemake", "--cores", "{threads}", "--config",
+                                        "samplesheet={samplesheet}", "outdir={outdir}"]}},
+        },
         "fields": [
             {"id": "run_name", "label": "Run name", "type": "text", "required": True},
-            {"id": "samplesheet", "label": "Samplesheet (CSV)", "type": "upload", "required": True},
+            {"id": "samplesheet", "label": "Input samplesheet", "type": "dataset", "required": True,
+             "help": "Samplesheets on S3. Upload a new one on the Files page."},
+            {"id": "implementation", "label": "Workflow engine", "type": "dropdown",
+             "options": ["nextflow", "snakemake"], "default": "nextflow",
+             "help": "Version 1.0.0 ships both; they give the same calls."},
             {"id": "threads", "label": "Threads", "type": "number", "default": 2},
         ],
-        # Fill in once the variant-calling outputs are fixed.
+        # Results come from the Assignment 10 variant database (web/variant_call.py).
         "results": [
             {"title": "Downloads", "question": "Output files of this run.",
              "kind": "files", "files": ["*.vcf.gz", "*.tsv", "multiqc_report.html"]},
@@ -126,3 +149,38 @@ def check_samplesheet(pipeline, csv_bytes):
     ip_conditions = set(rows.loc[rows["assay"] == "ip", "condition"])
     problems += [f"No IP samples for {c}" for c in sorted(CONDITIONS - ip_conditions)]
     return problems
+
+
+def released_versions(pipeline):
+    return [v for v, spec in PIPELINES[pipeline]["versions"].items() if spec["released"]]
+
+
+def build_run_config(pipeline, version, params, run_id, uri, queue="binf6610-batch-queue"):
+    """The AWS Batch job request for one run (SCRUM3-37).
+
+    uri(key) turns a storage key into its full address (s3://... or file://...).
+    Submitting it to Batch belongs to SCRUM3-27/31; this builds what they submit.
+    """
+    spec = PIPELINES[pipeline]["versions"][version]
+    if not spec["released"]:
+        raise ValueError(f"{pipeline} {version} is not released yet")
+    values = {k: "" if v is None else str(v) for k, v in params.items()}
+    values["samplesheet"] = uri(params["samplesheet"])
+    values["outdir"] = uri(f"runs/{run_id}/outputs/")
+    command = spec["command"]
+    if isinstance(command, dict):
+        command = command[params.get("implementation") or next(iter(command))]
+    return {
+        "jobName": f"{pipeline}-run-{run_id}",
+        "jobQueue": queue,
+        "jobDefinition": spec["job_definition"],
+        "containerOverrides": {
+            "command": [part.format(**values) for part in command],
+            "environment": [{"name": "RUN_ID", "value": str(run_id)},
+                            {"name": "PIPELINE", "value": pipeline},
+                            {"name": "PIPELINE_VERSION", "value": version}],
+        },
+        "tags": {"run_id": str(run_id), "run_name": values.get("run_name", "")},
+        "inputs": {"samplesheet": values["samplesheet"]},
+        "outputs": values["outdir"],
+    }

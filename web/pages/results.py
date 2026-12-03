@@ -1,5 +1,6 @@
 """Reusable results page (SCRUM3-38). Sections come from the pipeline registry."""
 import base64
+import json
 import re
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from dash import Input, Output, State, callback, dash_table, dcc, html
 
 from web import db
 from web import results_data as rd
+from web import variant_call as vc
 from web.pipelines import GR_INDUCED_GENES, NEGATIVE_CONTROL_GENES, PIPELINES
 from web.theme import CONDITION_COLORS as COLORS, INK, STATUS_COLORS, TABLE_STYLE, style_figure
 
@@ -19,7 +21,9 @@ dash.register_page(__name__, path="/results", name="Results")
 NAMED = GR_INDUCED_GENES + NEGATIVE_CONTROL_GENES
 
 
-def layout(run=None, **_):
+def layout(run=None, vrun=None, **_):
+    if vrun:
+        return _variant_page(vrun)
     return html.Div([
         html.H1("Results"),
         html.Div(className="row", children=[
@@ -64,6 +68,7 @@ def render(_, run_id, folder, key):
     if not Path(folder).is_dir():
         return html.P(f"Folder not found on this machine: {folder}", className="error")
 
+    header = _run_header(run) if run else []
     specs = PIPELINES[key]["results"]
     status = {s["title"]: _available(s, folder) for s in specs}
     nav = html.Nav(className="toc", children=[html.H3("On this page")] + [
@@ -71,7 +76,110 @@ def render(_, run_id, folder, key):
                href=f"#{_anchor(s['title'])}") for s in specs])
     body = [_section(s, folder) for s in specs]
     top = _findings(folder) if key == "chip-gr" else []
-    return html.Div(className="results-grid", children=[nav, html.Div(top + body)])
+    return html.Div(className="results-grid", children=[nav, html.Div(header + top + body)])
+
+
+SKIP_SETTINGS = {"batch_job", "run_name"}
+
+
+def _run_header(run):
+    """Run ID, pipeline version and the settings it was started with (SCRUM3-38)."""
+    params = json.loads(run.get("params") or "{}")
+    settings = [(k, v) for k, v in params.items() if k not in SKIP_SETTINGS and v not in (None, "")]
+    job = params.get("batch_job", {})
+    facts = [("Run", f"{run['run_id']}: {run['run_name']}"),
+             ("Pipeline", f"{run['pipeline']} {run.get('version') or ''}".strip()),
+             ("Status", run["status"]), ("Started", run["created_at"][:16].replace("T", " "))]
+    if job:
+        facts.append(("Batch job", f"{job.get('jobName')} on {job.get('jobDefinition')}"))
+    return [html.Section(className="run-header", children=[
+        html.Dl([x for k, v in facts for x in (html.Dt(k), html.Dd(v))]),
+        html.H3("Settings"),
+        html.Dl([x for k, v in settings for x in (html.Dt(k), html.Dd(str(v)))]),
+    ])]
+
+
+# --------------------------------------------------------------------------- variant-call (Assignment 10)
+def _variant_page(run_id):
+    # Hidden stand-ins so the folder-based callbacks on this page still find their components.
+    back = html.Div([dcc.Link("← Run history", href="/runs"), html.Div(style={"display": "none"}, children=[
+        dcc.Dropdown(id="results-run"), dcc.Input(id="results-dir"), html.Button(id="results-show"),
+        html.Div(id="results-body")])])
+    if not vc.available():
+        return html.Div([back, html.H1("Variant-call results"),
+                         html.P(["No variant-call database found. Set VARIANT_DB, or run ",
+                                 html.Code("python -m web.make_demo_variant_db"), "."], className="empty")])
+    if not vc.run_exists(run_id):
+        return html.Div([back, html.H1("No such run"), html.P(f"There is no variant-call run {run_id!r}.")])
+
+    run = vc.runs().set_index("run_id").loc[run_id]
+    samples = vc.run_samples(run_id)
+    sites = vc.run_sites(run_id)
+    snps = sites[sites["type"] == "SNP"]
+    facts = [("Run", run_id)] + [(c, str(run[c])) for c in ["pipeline", "version", "implementation", "created_at"]
+                                 if c in run.index]
+    return html.Div([
+        back,
+        html.H1(f"Run {run_id}"),
+        html.Section(className="run-header", children=[html.Dl([x for k, v in facts for x in (html.Dt(k), html.Dd(v))])]),
+        dcc.Store(id="vc-run", data=run_id),
+        html.Section([html.H2("Samples"),
+                      html.P("The phenotypes in this course are synthetic (made up); is_synthetic_phenotype says so.",
+                             className="question"),
+                      _table(samples)]),
+        html.Section([
+            html.H2("Sites"),
+            html.P("Click a bar in the filter, type or Ts/Tv plot to show only the sites of that bar.",
+                   className="question"),
+            html.Div(className="plot-grid", children=[
+                _graph("vc-plot-filter", _count_bar(sites["filter"].value_counts(), "filter",
+                                                    "How many sites passed, and why did the others fail?")),
+                _graph("vc-plot-type", _count_bar(sites["type"].value_counts(), "type",
+                                                  "How many SNPs, indels and multiallelic sites?")),
+                _graph("vc-plot-titv", _count_bar(snps["titv"].value_counts(), "class",
+                                                  "Among SNPs, how many transitions and transversions?")),
+                _graph("vc-plot-qual", style_figure(px.histogram(sites, x="qual", nbins=50,
+                                                                 title="How confident are the calls?",
+                                                                 color_discrete_sequence=[COLORS["dex_15min"]]))),
+            ]),
+            html.P(id="vc-sites-note", children=f"All {len(sites)} sites."),
+            dash_table.DataTable(id="vc-sites", data=sites[vc.SITE_COLUMNS].to_dict("records"),
+                                 columns=[{"name": c, "id": c} for c in vc.SITE_COLUMNS],
+                                 page_size=20, sort_action="native", **TABLE_STYLE),
+        ]),
+    ])
+
+
+def _graph(id_, fig):
+    return dcc.Graph(id=id_, figure=fig, config={"displaylogo": False})
+
+
+def _count_bar(counts, name, title):
+    """A bar for each category, with its number of sites (Assignment 10's count_bar)."""
+    df = counts.rename_axis(name).reset_index(name="sites")
+    fig = px.bar(df, x=name, y="sites", title=title, text="sites",
+                 color_discrete_sequence=[COLORS["dex_15min"]])
+    fig.update_xaxes(type="category")
+    fig.update_traces(textposition="outside", cliponaxis=False)
+    return style_figure(fig, 320)
+
+
+@callback(Output("vc-sites", "data"), Output("vc-sites-note", "children"),
+          Input("vc-plot-filter", "clickData"), Input("vc-plot-type", "clickData"),
+          Input("vc-plot-titv", "clickData"), State("vc-run", "data"), prevent_initial_call=True)
+def narrow_sites(click_filter, click_type, click_titv, run_id):
+    """A click on a bar leaves only that bar's sites (Assignment 10's narrow_sites)."""
+    sites = vc.run_sites(run_id)
+    plot = dash.ctx.triggered_id
+    click = {"vc-plot-filter": click_filter, "vc-plot-type": click_type, "vc-plot-titv": click_titv}.get(plot)
+    point = (click or {}).get("points", [{}])[0]
+    name = point.get("label", point.get("x"))
+    kind = {"vc-plot-filter": "filter", "vc-plot-type": "type", "vc-plot-titv": "titv"}.get(plot)
+    shown = vc.narrow(sites, kind, name)
+    if name is None:
+        return shown[vc.SITE_COLUMNS].to_dict("records"), f"All {len(sites)} sites."
+    return (shown[vc.SITE_COLUMNS].to_dict("records"),
+            f"{len(shown)} of {len(sites)} sites: {name}. Reload the page to show all sites.")
 
 
 def _anchor(title):

@@ -20,8 +20,9 @@ app.layout = html.Div(className="shell", children=[
         html.Nav(className="nav", children=[
             dcc.Link("Overview", href="/"),
             dcc.Link("New run", href="/new-run"),
+            dcc.Link("Run history", href="/runs"),
             dcc.Link("Results", href="/results"),
-            dcc.Link("Files", href="/files"),
+            dcc.Link("S3 files", href="/files"),
         ]),
         html.Div(className="picker", children=[
             html.Label("Pipeline", htmlFor="pipeline-select"),

@@ -5,21 +5,24 @@ A Dash app with four pages, driven by the pipeline registry in `pipelines.py`:
 | Page | Story | What it does |
 |---|---|---|
 | Overview, pipeline picker | SCRUM3-35 | Choose ChIP-seq or variant calling; every page follows the choice |
-| New run | SCRUM3-37 | Form built from the pipeline's fields; checks the samplesheet; records the run |
-| Results | SCRUM3-38 | One section per question in the request (section 5), built from the run's output tables |
-| Files | SCRUM3-36 | List, upload, download and delete files on S3, or a local folder without AWS |
+| New run | SCRUM3-37 | Pipeline, released version (from the database), S3 samplesheet and version settings; checks the samplesheet and writes the AWS Batch job request to `runs/<id>/run_config.json` |
+| Run history | SCRUM3-35 | Runs started here, plus the variant-call runs from the Assignment 10 database |
+| Results | SCRUM3-38 | Run ID, version and settings, then one section per question in the request; variant-call runs use the Assignment 10 results page (`web/variant_call.py`) |
+| S3 files | SCRUM3-36 | List (with full S3 paths), upload, download and delete files on S3, or a local folder without AWS |
 
 ## Run it
 From the repository root:
 ```bash
 pip install -r web/requirements.txt
 python -m web.make_demo_results --outdir demo_results   # fake tables to try the Results page
+python -m web.make_demo_variant_db                      # mock variant-call records (Assignment 10 schema)
 python -m web.app                                       # open http://127.0.0.1:8050
 python -m unittest discover -s tests -v
 ```
 
 ## Settings (environment variables)
 - `WEB_DB`: SQLite file for run records (default `web_platform.sqlite`)
+- `VARIANT_DB`: the Assignment 10 variant-call database (default `variant_runs.sqlite`)
 - `S3_BUCKET`, `S3_PREFIX`, `AWS_REGION`: use S3 on the Files page; without `S3_BUCKET` it uses `LOCAL_STORAGE_DIR` (default `web_storage/`)
 
 ## Adding a pipeline

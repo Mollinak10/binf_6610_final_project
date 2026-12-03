@@ -45,6 +45,11 @@ class LocalStorage:
     def download(self, key):
         return self._path(key).read_bytes()
 
+    def uri(self, key):
+        if not key.strip("/"):
+            return self.root.as_uri() + "/"
+        return (self.root / _clean_key(key)).as_uri() + ("/" if key.endswith("/") else "")
+
     def delete(self, key):
         self._path(key).unlink()
 
@@ -71,6 +76,11 @@ class S3Storage:
         key = _clean_key(key)
         self.s3.put_object(Bucket=self.bucket, Key=self.prefix + key, Body=data)
         return key
+
+    def uri(self, key):
+        if not key.strip("/"):
+            return f"s3://{self.bucket}/{self.prefix}"
+        return f"s3://{self.bucket}/{self.prefix}{_clean_key(key)}" + ("/" if key.endswith("/") else "")
 
     def download(self, key):
         return self.s3.get_object(Bucket=self.bucket, Key=self.prefix + _clean_key(key))["Body"].read()

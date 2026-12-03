@@ -66,3 +66,11 @@ section.waiting { background:transparent; border-style:dashed; }
 .ql li { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:.8rem 1rem; }
 @media (prefers-reduced-motion: reduce) { button { transition:none; } }
 @media (max-width:800px) { .results-grid, .hero, .findings { grid-template-columns:1fr; } .toc { position:static; } .hero img, .findings img { justify-self:start; } }
+
+.run-header dl { display:grid; grid-template-columns: 8rem 1fr; gap:.35rem 1rem; margin:0; }
+.run-header dt { color:var(--muted); font-weight:600; }
+.run-header dd { margin:0; overflow-wrap:anywhere; }
+.plot-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(380px, 1fr)); gap:1rem; }
+.config { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:.8rem 1rem; overflow-x:auto; font-size:.85rem; color:var(--ink); }
+code { background:rgba(246,227,227,.1); padding:.05rem .35rem; border-radius:4px; }
+[class*="dash-dropdown"], [class*="dash-dropdown"] *, .Select, .Select * { color:#2F5061; }

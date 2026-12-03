@@ -17,7 +17,8 @@ layout = html.Div([
                                                    placeholder="e.g. runs/1/")], className="grow"),
         dcc.Upload(id="files-upload", children=html.Div("Upload files"), multiple=True, className="upload small"),
     ]),
-    dash_table.DataTable(id="files-table", columns=[{"name": "File", "id": "key"}, {"name": "Size", "id": "size"}],
+    dash_table.DataTable(id="files-table", columns=[{"name": "File", "id": "key"}, {"name": "Location", "id": "uri"},
+                                                    {"name": "Size", "id": "size"}],
                          row_selectable="single", page_size=15, sort_action="native", **TABLE_STYLE),
     html.Div(className="row", children=[
         html.Button("Download", id="files-download-btn"),
@@ -49,12 +50,13 @@ def refresh(prefix, contents, confirmed, names, rows, selected):
         if trigger == "files-upload" and contents:
             for c, n in zip(contents, names):
                 store.upload((prefix or "") + n, base64.b64decode(c.split(",", 1)[1]))
-            msg = f"Uploaded {len(contents)} file(s)."
+            msg = html.P(f"Uploaded {len(contents)} file(s) to {store.uri(prefix or '')}.", className="ok")
         elif trigger == "files-confirm" and selected:
             key = rows[selected[0]]["key"]
             store.delete(key)
-            msg = f"Deleted {key}."
-        data = [{"key": f["key"], "size": _human(f["size"])} for f in store.list(prefix or "")]
+            msg = html.P(f"Deleted {store.uri(key)}.", className="ok")
+        data = [{"key": f["key"], "uri": store.uri(f["key"]), "size": _human(f["size"])}
+                for f in store.list(prefix or "")]
     except Exception as exc:
         return dash.no_update, dash.no_update, html.P(f"Storage error: {exc}", className="error"), []
     where = f"S3 bucket {store.bucket}" if store.backend == "s3" else f"local folder {store.root} (set S3_BUCKET to use S3)"
