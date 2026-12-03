@@ -110,7 +110,7 @@ Results:
 Changes in retained read counts:
 
 | Sample | Original | Updated |
-|                             |
+|---|---|
 | dex15_ip_r2 | 17058 | 17057 |
 | dex15_ip_r3 | 12951 | 12950 |
 
