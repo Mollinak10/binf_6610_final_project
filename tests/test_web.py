@@ -65,6 +65,17 @@ class TestResultsData(unittest.TestCase):
         self.assertEqual(list(table["gene"]), ["FKBP5", "GAPDH"])
         self.assertTrue((table["distance_to_tss"].dropna().abs() <= 50_000).all())
 
+    def test_summary_has_every_headline(self):
+        s = rd.summarize(self.tmp.name, ["FKBP5", "GAPDH"])
+        self.assertEqual(set(s), {"peaks", "tested", "gained", "lost", "genes_hit", "pc1_separates", "pc1_var", "top_motif"})
+        self.assertTrue(s["pc1_separates"])
+        self.assertEqual(s["top_motif"], "NR3C1")
+
+    def test_annotated_table_is_preferred(self):
+        (Path(self.tmp.name) / "de_results.tsv").write_text("peak_id\tstatus\n")
+        hit = rd.find_file(self.tmp.name, "de_results_annotated.tsv|de_results.tsv")
+        self.assertEqual(hit.name, "de_results_annotated.tsv")
+
     def test_motifs_sorted_by_log_evalue(self):
         top = rd.top_motifs(rd.read_table(rd.find_file(self.tmp.name, "sea.tsv")))
         self.assertEqual(top.loc[0, "ALT_ID"], "NR3C1")

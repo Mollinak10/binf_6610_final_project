@@ -5,6 +5,7 @@ import dash
 from dash import Input, Output, State, callback, dash_table, dcc, html
 
 from web.storage import get_storage
+from web.theme import TABLE_STYLE
 
 dash.register_page(__name__, path="/files", name="Files")
 
@@ -17,8 +18,7 @@ layout = html.Div([
         dcc.Upload(id="files-upload", children=html.Div("Upload files"), multiple=True, className="upload small"),
     ]),
     dash_table.DataTable(id="files-table", columns=[{"name": "File", "id": "key"}, {"name": "Size", "id": "size"}],
-                         row_selectable="single", page_size=15, sort_action="native",
-                         style_cell={"fontFamily": "inherit", "fontSize": 13, "padding": "4px 8px"}),
+                         row_selectable="single", page_size=15, sort_action="native", **TABLE_STYLE),
     html.Div(className="row", children=[
         html.Button("Download", id="files-download-btn"),
         html.Button("Delete", id="files-delete-btn", className="danger"),

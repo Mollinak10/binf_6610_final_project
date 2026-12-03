@@ -1,19 +1,22 @@
 """Reusable results page (SCRUM3-38). Sections come from the pipeline registry."""
 import base64
+import re
 from pathlib import Path
 
 import dash
+import numpy as np
 import plotly.express as px
+import plotly.graph_objects as go
 from dash import Input, Output, State, callback, dash_table, dcc, html
 
 from web import db
 from web import results_data as rd
 from web.pipelines import GR_INDUCED_GENES, NEGATIVE_CONTROL_GENES, PIPELINES
+from web.theme import CONDITION_COLORS as COLORS, INK, STATUS_COLORS, TABLE_STYLE, style_figure
 
 dash.register_page(__name__, path="/results", name="Results")
 
-COLORS = {"dex_0min": "#8B95A1", "dex_15min": "#2F4FBF"}
-STATUS_COLORS = {"gained": "#2F4FBF", "lost": "#C2410C", "unchanged": "#B8C0CA", "no_padj": "#E3E7EC"}
+NAMED = GR_INDUCED_GENES + NEGATIVE_CONTROL_GENES
 
 
 def layout(run=None, **_):
@@ -31,10 +34,14 @@ def layout(run=None, **_):
     ])
 
 
-@callback(Output("results-run", "options"), Input("pipeline-select", "value"))
-def run_options(key):
-    return [{"label": f"{r['run_id']}: {r['run_name']} ({r['created_at'][:10]})", "value": r["run_id"]}
-            for r in db.list_runs(db.connect(), key)]
+@callback(Output("results-run", "options"), Output("results-run", "value"),
+          Input("pipeline-select", "value"), State("results-run", "value"))
+def run_options(key, current):
+    runs = db.list_runs(db.connect(), key)
+    options = [{"label": f"{r['run_id']}: {r['run_name']} ({r['created_at'][:10]})", "value": r["run_id"]}
+               for r in runs]
+    # Re-send the value once the options exist, so a run picked from a link shows up.
+    return options, current if current in {r["run_id"] for r in runs} else None
 
 
 @callback(Output("results-dir", "value"), Input("results-run", "value"), prevent_initial_call=False)
@@ -56,31 +63,96 @@ def render(_, run_id, folder, key):
         return html.P("Choose a run and enter the folder its outputs were written to.", className="empty")
     if not Path(folder).is_dir():
         return html.P(f"Folder not found on this machine: {folder}", className="error")
-    return [_section(s, folder) for s in PIPELINES[key]["results"]]
+
+    specs = PIPELINES[key]["results"]
+    status = {s["title"]: _available(s, folder) for s in specs}
+    nav = html.Nav(className="toc", children=[html.H3("On this page")] + [
+        html.A([html.Span(className="dot " + ("done" if status[s["title"]] else "waiting")), s["title"]],
+               href=f"#{_anchor(s['title'])}") for s in specs])
+    body = [_section(s, folder) for s in specs]
+    top = _findings(folder) if key == "chip-gr" else []
+    return html.Div(className="results-grid", children=[nav, html.Div(top + body)])
+
+
+def _anchor(title):
+    return re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+
+
+def _available(spec, root):
+    return spec["kind"] == "files" or all(rd.find_file(root, p) for p in spec["files"])
+
+
+def _findings(root):
+    """The answers in plain sentences, from whichever tables exist."""
+    s = rd.summarize(root, NAMED)
+    lines = []
+    if "peaks" in s:
+        p = s["peaks"]
+        zero, fifteen = p.get("dex_0min", []), p.get("dex_15min", [])
+        lines.append(("Binding", f"{_span(zero)} peaks per IP at 0 min, {_span(fifteen)} at 15 min."))
+    if "gained" in s:
+        lines.append(("Change", f"{s['gained']} of {s['tested']} tested sites gain GR at 15 min; {s['lost']} lose it."))
+    if "pc1_separates" in s:
+        verdict = "separates 0 min from 15 min" if s["pc1_separates"] else "does not cleanly separate the conditions"
+        lines.append(("Replicates", f"PC1 ({s['pc1_var']:.0f}% of variation) {verdict}."))
+    if "genes_hit" in s:
+        hit = [g for g in s["genes_hit"] if g not in NEGATIVE_CONTROL_GENES]
+        ctrl = [g for g in s["genes_hit"] if g in NEGATIVE_CONTROL_GENES]
+        text = f"Gained sites within 50 kb of {', '.join(hit)}." if hit else "No gained site near the named genes."
+        text += " GAPDH has one too, which it should not." if ctrl else " None near GAPDH, the control."
+        lines.append(("Genes", text))
+    if "top_motif" in s:
+        lines.append(("Motif", f"{s['top_motif']} ranks first at the strongest sites."))
+    if not lines:
+        return []
+    headline = "GR switched on." if s.get("gained") else "What this run shows"
+    return [html.Section(className="findings", children=[
+        html.Div([html.H2(headline), html.Dl([item for k, v in lines for item in (html.Dt(k), html.Dd(v))])]),
+        html.Img(src=dash.get_asset_url("gr.svg"), alt="Dexamethasone docks into GR, which then binds DNA"),
+    ])]
+
+
+def _span(values):
+    if not values:
+        return "no"
+    return str(values[0]) if values[0] == values[-1] else f"{values[0]}–{values[-1]}"
 
 
 def _section(spec, root):
     files = {pat: rd.find_file(root, pat) for pat in spec["files"]}
     head = [html.H2(spec["title"]), html.P(spec["question"], className="question")]
     if spec["kind"] != "files" and not all(files.values()):
-        missing = ", ".join(p for p, f in files.items() if f is None)
-        return html.Section(head + [html.P(f"Not in this run yet: {missing}", className="empty")])
+        missing = ", ".join(p.split("|")[0] for p, f in files.items() if f is None)
+        who = f" (from {spec['source']})" if spec.get("source") else ""
+        return html.Section(id=_anchor(spec["title"]), className="waiting",
+                            children=head + [html.P(f"Waiting for {missing}{who}.", className="empty")])
     try:
         body = BUILDERS[spec["kind"]](files, root)
     except Exception as exc:  # show a readable error instead of a blank page
         body = [html.P(f"Could not read this section: {exc}", className="error")]
-    return html.Section(head + body)
+    return html.Section(id=_anchor(spec["title"]), children=head + body)
+
+
+def _tidy(df):
+    """Round long decimals so tables are readable; p-values in scientific notation."""
+    df = df.copy()
+    for c in df.columns:
+        if df[c].dtype.kind == "f":
+            if c.lower() in {"pvalue", "padj", "evalue"}:
+                df[c] = df[c].map(lambda x: "" if np.isnan(x) else f"{x:.2e}")
+            else:
+                df[c] = df[c].round(3)
+    return df
 
 
 def _table(df, page_size=12):
+    df = _tidy(df)
     return dash_table.DataTable(df.to_dict("records"), [{"name": c, "id": c} for c in df.columns],
-                                page_size=page_size, sort_action="native", style_table={"overflowX": "auto"},
-                                style_cell={"fontFamily": "inherit", "fontSize": 13, "padding": "4px 8px"})
+                                page_size=page_size, sort_action="native", **TABLE_STYLE)
 
 
-def _fig(fig):
-    fig.update_layout(template="simple_white", margin=dict(l=40, r=20, t=30, b=40), height=360)
-    return dcc.Graph(figure=fig, config={"displaylogo": False})
+def _fig(fig, height=360):
+    return dcc.Graph(figure=style_figure(fig, height), config={"displaylogo": False})
 
 
 def qc(files, _):
@@ -93,30 +165,42 @@ def qc(files, _):
 
 def peaks(files, _):
     df = rd.read_table(files["peak_counts.tsv"])
-    return [_fig(px.bar(df, x="sample_id", y="peak_count", color="condition", color_discrete_map=COLORS)),
-            _table(df)]
+    fig = px.bar(df, x="sample_id", y="peak_count", color="condition", color_discrete_map=COLORS,
+                 text="peak_count")
+    fig.update_traces(textposition="outside", cliponaxis=False)
+    fig.update_layout(xaxis_title="", yaxis_title="peaks called (q < 0.01)")
+    return [_fig(fig), _table(df)]
 
 
 def volcano(files, _):
-    import numpy as np
-    df = rd.read_table(files["de_results*.tsv"])
+    df = rd.read_table(next(iter(files.values())))
     df["-log10 padj"] = -np.log10(df["padj"].clip(lower=1e-300))
+    gene_col, dist_col = rd.gene_columns(df)
+    hover = ["peak_id", "chrom", "start", "end"] + ([gene_col] if gene_col else [])
     fig = px.scatter(df.dropna(subset=["padj"]), x="log2FoldChange", y="-log10 padj", color="status",
-                     color_discrete_map=STATUS_COLORS, hover_data=["peak_id", "chrom", "start", "end"])
+                     color_discrete_map=STATUS_COLORS, hover_data=hover)
     for x in (np.log2(1.5), -np.log2(1.5)):
-        fig.add_vline(x=x, line_dash="dot", line_color="#8B95A1")
-    fig.add_hline(y=-np.log10(0.05), line_dash="dot", line_color="#8B95A1")
+        fig.add_vline(x=x, line_dash="dot", line_color="#8FA9B6")
+    fig.add_hline(y=-np.log10(0.05), line_dash="dot", line_color="#8FA9B6")
+    if gene_col:  # label the named genes on the plot
+        named = df[df[gene_col].isin(NAMED) & (df["status"] == "gained")].dropna(subset=["padj"])
+        fig.add_trace(go.Scatter(x=named["log2FoldChange"], y=named["-log10 padj"], mode="markers+text",
+                                 text=named[gene_col], textposition="top center", showlegend=False,
+                                 marker=dict(size=12, color="rgba(0,0,0,0)", line=dict(width=1.5, color=INK)),
+                                 hoverinfo="skip"))
     top = df[df["status"] == "gained"].sort_values("log2FoldChange", ascending=False).head(20)
-    return [_table(rd.status_counts(df)), _fig(fig), html.H3("Strongest gains"), _table(top, 10)]
+    cols = [c for c in ["peak_id", gene_col, dist_col, "chrom", "start", "end", "log2FoldChange", "padj"] if c]
+    return [_table(rd.status_counts(df)), _fig(fig, 420), html.H3("Strongest gains"), _table(top[cols], 10)]
 
 
 def pca(files, _):
     df = rd.read_table(files["ip_scaling_pca.tsv"])
     var = rd.read_table(files["pca_variance.tsv"]).set_index("component")["percent_variance"]
-    fig = px.scatter(df, x="PC1", y="PC2", color="condition", text="sample_id", color_discrete_map=COLORS)
-    fig.update_traces(textposition="top center", marker_size=12)
+    fig = px.scatter(df, x="PC1", y="PC2", color="condition", color_discrete_map=COLORS,
+                     hover_data=["sample_id", "library_size", "size_factor"])
+    fig.update_traces(marker=dict(size=15, line=dict(width=1.5, color=INK)))
     fig.update_layout(xaxis_title=f"PC1 ({var.get('PC1', 0):.0f}%)", yaxis_title=f"PC2 ({var.get('PC2', 0):.0f}%)")
-    return [_fig(fig), _table(df)]
+    return [_fig(fig), html.P("Hover a point to see which IP it is.", className="help"), _table(df)]
 
 
 def image(files, _):
@@ -127,12 +211,18 @@ def image(files, _):
 
 def genes(files, _):
     df = rd.read_table(files["de_results_annotated.tsv"])
-    table = rd.genes_near_gained(df, GR_INDUCED_GENES + NEGATIVE_CONTROL_GENES)
+    table = rd.genes_near_gained(df, NAMED)
     if table is None:
-        return [html.P("de_results_annotated.tsv has no nearest-gene and distance columns the page recognises.", className="empty")]
-    note = html.P("GAPDH is the negative control. In the smoke set FKBP5 has no gene line, "
-                  "so it shows no gained site there.", className="help")
-    return [_table(table), note]
+        return [html.P("de_results_annotated.tsv has no nearest-gene and distance columns the page recognises.",
+                       className="empty")]
+    chips = html.Div(className="chips", children=[
+        html.Span(r.gene, className="chip " + ("hit" if r.gained_sites_within_50kb else "miss")
+                  + (" control" if r.gene in NEGATIVE_CONTROL_GENES else ""),
+                  title=f"{r.gained_sites_within_50kb} gained site(s) within 50 kb")
+        for r in table.itertuples()])
+    note = html.P("Filled: a gained site within 50 kb. GAPDH is the negative control. In the smoke set FKBP5 "
+                  "has no gene line, so it shows no gained site there.", className="help")
+    return [chips, note, _table(table)]
 
 
 def motifs(files, _):

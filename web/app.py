@@ -10,12 +10,13 @@ from dash import Dash, dcc, html
 
 from web.pipelines import pipeline_options
 
+FONTS = "https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@400;600&display=swap"
 app = Dash(__name__, use_pages=True, suppress_callback_exceptions=True,
-           title="BINF6610 pipelines")
+           title="GR lab pipelines", external_stylesheets=[FONTS])
 
 app.layout = html.Div(className="shell", children=[
     html.Header(className="topbar", children=[
-        html.Div("BINF6610 pipelines", className="brand"),
+        html.Div("GR lab", className="brand"),
         html.Nav(className="nav", children=[
             dcc.Link("Overview", href="/"),
             dcc.Link("New run", href="/new-run"),

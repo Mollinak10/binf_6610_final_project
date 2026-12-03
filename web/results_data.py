@@ -6,12 +6,18 @@ import pandas as pd
 
 
 def find_file(root, pattern):
-    """First file under root whose name matches pattern, or None."""
+    """First file under root whose name matches pattern, or None.
+
+    "a.tsv|b.tsv" means: a.tsv if present, otherwise b.tsv.
+    """
     root = Path(root)
     if not root.is_dir():
         return None
-    hits = sorted(p for p in root.rglob("*") if p.is_file() and fnmatch.fnmatch(p.name, pattern))
-    return hits[0] if hits else None
+    for alt in pattern.split("|"):
+        hits = sorted(p for p in root.rglob("*") if p.is_file() and fnmatch.fnmatch(p.name, alt))
+        if hits:
+            return hits[0]
+    return None
 
 
 def find_files(root, patterns):
@@ -39,8 +45,7 @@ def genes_near_gained(de, genes, window=50_000):
 
     Needs the nearest-gene columns from SCRUM3-18. Returns None if they are missing.
     """
-    gene_col = next((c for c in ["nearest_gene", "gene_name", "gene"] if c in de.columns), None)
-    dist_col = next((c for c in ["distance_to_tss", "distance", "tss_distance"] if c in de.columns), None)
+    gene_col, dist_col = gene_columns(de)
     if gene_col is None or dist_col is None:
         return None
     gained = de[(de["status"] == "gained") & (pd.to_numeric(de[dist_col], errors="coerce").abs() <= window)]
@@ -66,3 +71,44 @@ def top_motifs(sea, n=10):
     cols = [c for c in ["ID", "ALT_ID", "CONSENSUS", "TP%", "FP%", "ENR_RATIO", "EVALUE", "LOG_EVALUE"]
             if c in sea.columns]
     return sea[cols].head(n).reset_index(drop=True)
+
+
+def gene_columns(de):
+    gene = next((c for c in ["nearest_gene", "gene_name", "gene"] if c in de.columns), None)
+    dist = next((c for c in ["distance_to_tss", "distance", "tss_distance"] if c in de.columns), None)
+    return gene, dist
+
+
+def summarize(root, named_genes=()):
+    """Headline numbers for the top of the results page. Missing tables are skipped."""
+    out = {}
+    pc = find_file(root, "peak_counts.tsv")
+    if pc:
+        df = read_table(pc)
+        out["peaks"] = {c: sorted(int(x) for x in g["peak_count"]) for c, g in df.groupby("condition")}
+    de_path = find_file(root, "de_results_annotated.tsv|de_results.tsv")
+    if de_path:
+        de = read_table(de_path)
+        counts = status_counts(de).set_index("status")["peaks"]
+        out["tested"] = int(len(de))
+        out["gained"] = int(counts["gained"])
+        out["lost"] = int(counts["lost"])
+        table = genes_near_gained(de, list(named_genes))
+        if table is not None:
+            out["genes_hit"] = list(table.loc[table["gained_sites_within_50kb"] > 0, "gene"])
+    pca = find_file(root, "ip_scaling_pca.tsv")
+    var = find_file(root, "pca_variance.tsv")
+    if pca and var:
+        df = read_table(pca)
+        groups = [g["PC1"] for _, g in df.groupby("condition")]
+        if len(groups) == 2:
+            a, b = groups
+            out["pc1_separates"] = bool(a.max() < b.min() or b.max() < a.min())
+        v = read_table(var).set_index("component")["percent_variance"]
+        out["pc1_var"] = float(v.get("PC1", 0))
+    sea = find_file(root, "sea.tsv")
+    if sea:
+        top = top_motifs(read_table(sea), 1)
+        if len(top):
+            out["top_motif"] = str(top.iloc[0].get("ALT_ID") or top.iloc[0].get("ID"))
+    return out
