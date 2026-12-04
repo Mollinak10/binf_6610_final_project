@@ -38,7 +38,7 @@ def main():
     genes = rng.choice(GR_INDUCED_GENES + ["GAPDH", "ACTB", "MYC", "EGFR"], n)
     pd.DataFrame({"peak_id": [f"peak_{i:04d}" for i in range(1, n + 1)], "chrom": "chr1",
                   "start": np.arange(n) * 1000, "end": np.arange(n) * 1000 + 400,
-                  "nearest_gene": genes, "distance_to_tss": rng.integers(-80_000, 80_000, n),
+                  "gene_id": [f"ENSG{i:011d}.1" for i in range(n)], "gene_name": genes, "distance_to_tss": rng.integers(-80_000, 80_000, n),
                   "baseMean": rng.uniform(20, 300, n), "log2FoldChange": lfc, "pvalue": padj / 10,
                   "padj": padj, "status": status}).to_csv(out / "de_results_annotated.tsv", sep="\t", index=False)
 
