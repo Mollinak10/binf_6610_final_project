@@ -68,7 +68,7 @@ PIPELINES = {
              "files": ["alignment_stats.tsv", "peak_counts.tsv", "consensus_peaks.bed",
                        "counts.tsv", "de_results_annotated.tsv", "nearest_genes.tsv",
                        "gained_peaks.bed", "library_sizes.tsv", "size_factors.tsv",
-                       "ip_scaling_pca.tsv", "sea.tsv", "multiqc_report.html"]},
+                       "ip_scaling_pca.tsv", "motifs.tsv", "sea.tsv", "multiqc_report.html"]},
         ],
     },
     "variant-call": {

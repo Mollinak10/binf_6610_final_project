@@ -108,7 +108,7 @@ def summarize(root, named_genes=()):
             out["pc1_separates"] = bool(a.max() < b.min() or b.max() < a.min())
         v = read_table(var).set_index("component")["percent_variance"]
         out["pc1_var"] = float(v.get("PC1", 0))
-    sea = find_file(root, "sea.tsv")
+    sea = find_file(root, "motifs.tsv|sea_results.tsv|sea.tsv")
     if sea:
         top = top_motifs(read_table(sea), 1)
         if len(top):
