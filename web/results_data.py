@@ -65,6 +65,8 @@ def genes_near_gained(de, genes, window=50_000):
 
 def top_motifs(sea, n=10):
     """SEA's motifs ranked by log E-value (SEA prints E < 1e-300 as 0)."""
+    sea = sea.rename(columns={"motif_id": "ID", "motif_alt_id": "ALT_ID",
+                              "consensus": "CONSENSUS", "log_evalue": "LOG_EVALUE"})
     sea = sea[~sea.iloc[:, 0].astype(str).str.startswith("#")]
     key = "LOG_EVALUE" if "LOG_EVALUE" in sea.columns else "EVALUE"
     sea = sea.assign(_k=pd.to_numeric(sea[key], errors="coerce")).sort_values("_k")

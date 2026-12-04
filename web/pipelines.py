@@ -62,7 +62,7 @@ PIPELINES = {
              "kind": "genes", "source": "SCRUM3-18", "files": ["de_results_annotated.tsv"]},
             {"title": "Motifs at the strongest sites",
              "question": "Which motif marks the strongest sites?",
-             "kind": "motifs", "source": "SCRUM3-22", "files": ["sea.tsv"]},
+             "kind": "motifs", "source": "SCRUM3-22", "files": ["motifs.tsv|sea_results.tsv|sea.tsv"]},
             {"title": "Downloads", "question": "The tables behind this page.",
              "kind": "files",
              "files": ["alignment_stats.tsv", "peak_counts.tsv", "consensus_peaks.bed",
