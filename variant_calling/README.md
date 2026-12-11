@@ -18,8 +18,8 @@ S3_BUCKET=<bucket> AWS_REGION=<region> AWS_ACCOUNT_ID=<account> nextflow run mai
 
 ## AWS Batch image
 `docker build -f aws/Dockerfile -t variant-call:1.0.0 .` from `variant_calling/`.
-`aws/job-definition.json` is the job definition; fill in `<image>`, `<bucket>`, `<account>`,
-`<version>` and `<commit>` when registering it.
+The Batch job definition is `batch/variant-call.jobdef.template.json` (#34): CD fills it in and
+registers `variant-call-X-Y-Z` when a `variant-call-vX.Y.Z` tag is pushed.
 
 ## Outputs
 `results/`: the filtered cohort VCF, QC, the MultiQC report and `manifest.json`.
