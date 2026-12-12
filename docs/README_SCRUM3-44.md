@@ -11,8 +11,8 @@ image digests identify the exact images.
 | Release chip-gr v1.1.0 through CI/CD | Done (plus fix release 1.1.1) | [1](#1-chip-gr-releases) |
 | Release the variant-call pipeline through CI/CD | Done | [2](#2-variant-call-release) |
 | Verify versioned ECR images and Batch job definitions | Done | [3](#3-ecr-images-and-batch-job-definitions) |
-| Execute the full ChIP-seq dataset through the web platform | _Run 6 running_ | [4](#4-runs-started-from-the-web-platform) |
-| Confirm SUCCEEDED status and required outputs in S3 | _After run 6_ | [5](#5-full-data-run-outputs-and-validation) |
+| Execute the full ChIP-seq dataset through the web platform | Done: run 6 | [4](#4-runs-started-from-the-web-platform) |
+| Confirm SUCCEEDED status and required outputs in S3 | Done: run 6, 15 of 15 checks pass | [5](#5-full-data-run-outputs-and-validation) |
 | Document deployment and execution evidence | This file | |
 
 ## How a release works
@@ -64,8 +64,8 @@ and BWA index; contig `smoke_1mb` (GRCh38 chr19:20,000,000-21,000,000), `REGION=
 
 ## 3. ECR images and Batch job definitions
 
-`chip-gr` 1.0.0/1.1.0 and `chip-gr-1-1-0` were checked with the AWS CLI on 11 December; 1.1.1 and variant-call
-are as registered by their CD runs (logs of Actions runs 48868551573 and 48868586346).
+Checked with the AWS CLI on 11 December. The digests of `chip-gr:1.1.0`, `chip-gr:1.1.1` and `variant-call:1.0.0`
+in ECR match the ones their CD runs pushed (sections 1 and 2).
 
 | ECR repository | Tags | Tag mutability |
 |---|---|---|
@@ -100,7 +100,7 @@ job definition's parameters and shows the Batch status on Run history. Outputs: 
 | 3 | 1.1.0 | full samplesheet | **smoke reference by mistake** | `38e87aa0-823f-4420-93c8-d681af2176b9` | SUCCEEDED, not valid (see below) |
 | 4 | 1.1.0 | smoke | min IPs 3 | `42f6a930-24df-405b-bd7d-0e1b38e76cec` | SUCCEEDED |
 | 5 | 1.1.0 | full | full reference (GRCh38 index zip, `hs`) | `b3d0105a-02b2-430e-b89d-b1f4b041d33f` | FAILED at alignment: fixed in 1.1.1 |
-| 6 | 1.1.1 | full | full reference, min IPs 2, 4 threads | _to fill_ | _to fill_ |
+| 6 | 1.1.1 | full | full reference, min IPs 2, 4 threads | `ee13ba76-e375-4a10-80d4-4349f9361a99` | **SUCCEEDED** in 2 h 54 min (log: `bowtie2 index prefix: /work/index/GRCh38_noalt_as`) |
 
 Run 3 aligned the full reads to the 17 smoke windows only (`fasta=smoke/ref/region.fa.gz`, `genome_size=1700000`):
 69 to 81 peaks per 15-minute IP and no gained site near the named genes. The New run form now refuses a
@@ -108,15 +108,38 @@ samplesheet that belongs to the other reference's folder (#36).
 
 ## 5. Full-data run: outputs and validation
 
-_To fill when run 6 finishes:_ start and stop time, run time, the outputs found in
-`s3://chip-gr-shiksha-2026/runs/6/outputs/`, and the result of the team's full-run checker (SCRUM3-42):
+Run 6 (chip-gr 1.1.1, Batch job `ee13ba76-e375-4a10-80d4-4349f9361a99`) started from the New run form with the
+full samplesheet (`chip-gr-full/samplesheet.csv`, 12 samples), the full reference (public GRCh38 no-alt bowtie2
+index, GRCh38 sequence, GENCODE 50, JASPAR 2026), `genome_size=hs`, min IPs 2 and 4 threads.
 
-    python bin/validate_full_run.py --outdir <dir>/validation --samplesheet <dir>/samplesheet.csv \
-      --peaks-dir <dir>/peaks --de-results <dir>/stats/de_results.tsv --pca <dir>/stats/ip_scaling_pca.tsv \
-      --gtf <dir>/gencode.v50.primary_assembly.basic.annotation.gtf.gz --sea <dir>/motifs/sea_results.tsv
+| | |
+|---|---|
+| Status | SUCCEEDED |
+| Started / stopped | 11 December 2026, 20:33:59 / 23:28:15 UTC (15:33 / 18:28 ET) |
+| Run time | 2 h 54 min on 4 vCPU (the request estimates about 3 hours) |
+| Outputs | `s3://chip-gr-shiksha-2026/runs/6/outputs/` |
 
-where `<dir>` holds the run's tables (`aws s3 sync s3://chip-gr-shiksha-2026/runs/6/outputs/ <dir>/` with only
-`*.tsv`, `*.narrowPeak`, `*.bed`, `*.png` and `*.html`), the GENCODE 50 annotation and the samplesheet.
+The result tables were downloaded from that folder and checked with the team's full-run checker (SCRUM3-42,
+`bin/validate_full_run.py`) against the research request's expectations. **15 of 15 checks pass:**
+
+| Check | Result |
+|---|---|
+| Each 15-min IP has at least 1,000 peaks | PASS: 20,001, 11,997 and 8,552 |
+| 0-min IPs have almost no peaks | PASS: 0, 0 and 0 |
+| Most tested peaks gain GR | PASS: 11,683 consensus peaks tested, 11,679 gained, 0 lost |
+| Replicates agree: PC1 separates 0 min from 15 min | PASS: PC1 -75.0, -48.2, -67.1 (0 min) vs 70.1, 66.0, 54.3 (15 min) |
+| Gained site within 50 kb of FKBP5, TSC22D3, PER1, DUSP1, ZBTB16, KLF9, ERRFI1, SGK1, ANGPTL4 | PASS for all 9 (2 to 8 sites each; closest at 0 bp except KLF9 at 4,195 bp) |
+| No gained site near GAPDH (control) | PASS |
+| GR motif leads | PASS: AR first (same family), NR3C1 third of 105 motifs |
+
+The checker read these outputs of the run, so they exist and are well formed: `peaks/<sample>_peaks.narrowPeak`
+(6 IPs), `stats/de_results.tsv`, `stats/ip_scaling_pca.tsv` and `motifs/sea_results.tsv`. Reproduce with:
+
+    aws s3 sync s3://chip-gr-shiksha-2026/runs/6/outputs/ run6/ --exclude "*" --include "*.tsv" \
+      --include "*.narrowPeak" --include "*.bed" --include "*.png" --include "*.html"
+    python bin/validate_full_run.py --outdir run6/validation --samplesheet <full samplesheet.csv> \
+      --peaks-dir run6/peaks --de-results run6/stats/de_results.tsv --pca run6/stats/ip_scaling_pca.tsv \
+      --gtf <gencode.v50.primary_assembly.basic.annotation.gtf.gz> --sea run6/motifs/sea_results.tsv
 
 ## Pull requests
 
