@@ -119,6 +119,8 @@ index, GRCh38 sequence, GENCODE 50, JASPAR 2026), `genome_size=hs`, min IPs 2 an
 | Run time | 2 h 54 min on 4 vCPU (the request estimates about 3 hours) |
 | Outputs | `s3://chip-gr-shiksha-2026/runs/6/outputs/` |
 
+Note: run 6 shares its S3 folder. A smoke-data run also numbered 6 (chip-gr 1.1.0, min IPs 3) was started from Mollina's laptop and wrote to the same `runs/6/outputs/`. The full run finished later, and `run_config.json` shows `genome_size=hs` and `min_ips=2`.
+
 The result tables were downloaded from that folder and checked with the team's full-run checker (SCRUM3-42,
 `bin/validate_full_run.py`) against the research request's expectations. **15 of 15 checks pass:**
 
