@@ -12,6 +12,7 @@ import plotly.graph_objects as go
 from dash import Input, Output, State, callback, dash_table, dcc, html
 
 from web import db
+from web import releases
 from web import results_data as rd
 from web import variant_call as vc
 from web.pipelines import GR_INDUCED_GENES, NEGATIVE_CONTROL_GENES, PIPELINES
@@ -140,6 +141,10 @@ def _run_header(run, folder=None):
              ("Status", run["status"]), ("Started", run["created_at"][:16].replace("T", " "))]
     if job:
         facts.append(("Batch job", f"{job.get('jobName')} on {job.get('jobDefinition')}"))
+    # The release record of this run's version (SCRUM3-51): exactly which code and image ran.
+    record = releases.get_record(run["pipeline"], run.get("version"))
+    facts += releases.summary(record) if record else (
+        [("Release record", "none found for this version")] if run.get("version") else [])
     if run["pipeline"] == "chip-gr":
         # The 4 December change: the number used, and how many consensus peaks stayed.
         facts.append(("Minimum IPs per peak", str(params.get("min_ips", 2))
@@ -175,6 +180,8 @@ def _variant_page(run_id):
     snps = sites[sites["type"] == "SNP"]
     facts = [("Run", run_id)] + [(c, str(run[c])) for c in ["pipeline", "version", "implementation", "created_at"]
                                  if c in run.index]
+    if "version" in run.index:  # the release record of this version (SCRUM3-51)
+        facts += releases.summary(releases.get_record("variant-call", str(run["version"])))
     return html.Div([
         back,
         html.H1(f"Run {run_id}"),
